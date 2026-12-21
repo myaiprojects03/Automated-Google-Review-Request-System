@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import email_chip, reminder_chip, review_chip, pager %}
+{% block title %}Requests{% endblock %}
+{% block content %}
+<h1>Review requests</h1>
+<p class="sub">One row per paid invoice. Open a row to see its history or mark a review as received.</p>
+
+<form class="filters" method="get" action="/dashboard/requests">
+  <div><label for="q">Search</label><input id="q" name="q" value="{{ q }}" placeholder="Name, email or invoice"></div>
+  <div><label for="status">Show</label>
+    <select id="status" name="status">
+      {% for value, label in [("","All requests"),("pending","Waiting to send"),("sent","Sent"),("skipped","Skipped"),("failed","Failed"),("reviewed","Review received")] %}
+      <option value="{{ value }}" {{ 'selected' if status == value }}>{{ label }}</option>
+      {% endfor %}
+    </select></div>
+  <button type="submit">Filter</button>
+  {% if q or status %}<a class="btn" style="background:#fff;color:var(--ink);border:1px solid var(--line)" href="/dashboard/requests">Clear</a>{% endif %}
+</form>
+
+<div class="card tablewrap">
+  {% if rows %}
+  <table>
+    <thead><tr><th>Customer</th><th>Invoice</th><th>Paid</th><th>Email</th><th>Reminder</th><th>Review</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><a href="/dashboard/customers/{{ r.customer.id }}">{{ r.customer.name }}</a><div class="muted small">{{ r.customer.email or "no email" }}</div></td>
+        <td class="nowrap">{{ r.invoice_id }}</td>
+        <td class="nowrap">{{ r.payment_date | d }}</td>
+        <td>{{ email_chip(r.email_status) }}{% if r.email_status.value == 'sent' %}<div class="muted small">{{ r.initial_email_sent_at | d }}</div>{% elif r.skip_reason %}<div class="muted small">{{ r.skip_reason }}</div>{% elif r.last_error and r.email_status.value in ('failed', 'pending') %}<div class="muted small">{{ r.last_error[:90] }}</div>{% endif %}</td>
+        <td>{{ reminder_chip(r.reminder_status) }}{% if r.reminder_status and r.reminder_status.value == 'pending' %}<div class="muted small">due {{ r.reminder_due_at | d }}</div>{% endif %}</td>
+        <td>{{ review_chip(r.review_status) }}{% if r.review_received_at %}<div class="muted small">{{ r.review_received_at | d }}</div>{% endif %}</td>
+        <td><a href="/dashboard/requests/{{ r.id }}">Open</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty">No requests match.</div>{% endif %}
+</div>
+{{ pager(paging, "/dashboard/requests", {"q": q, "status": status}) }}
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% block title %}Customers{% endblock %}
+{% block content %}
+<h1>Customers</h1>
+<p class="sub">Everyone who has paid an invoice, and whether they can be asked for a review again.</p>
+
+<form class="filters" method="get" action="/dashboard/customers">
+  <div><label for="q">Search</label><input id="q" name="q" value="{{ q }}" placeholder="Name, email or customer ID"></div>
+  <button type="submit">Search</button>
+  {% if q %}<a class="btn" style="background:#fff;color:var(--ink);border:1px solid var(--line)" href="/dashboard/customers">Clear</a>{% endif %}
+</form>
+
+<div class="card tablewrap">
+  {% if rows %}
+  <table>
+    <thead><tr><th>Customer</th><th>Requests</th><th>Last emailed</th><th>Reviews</th><th>Standing</th></tr></thead>
+    <tbody>
+    {% for row in rows %}
+      <tr>
+        <td><a href="/dashboard/customers/{{ row.c.id }}">{{ row.c.name }}</a><div class="muted small">{{ row.c.email or "no email" }} · {{ row.c.qb_customer_id }}</div></td>
+        <td>{{ row.requests }}</td>
+        <td class="nowrap">{{ row.last_sent | d }}</td>
+        <td>{{ row.reviews }}</td>
+        <td><span class="chip {{ row.standing[1] }}">{{ row.standing[0] }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty">No customers yet.</div>{% endif %}
+</div>
+{{ pager(paging, "/dashboard/customers", {"q": q}) }}
+{% endblock %}

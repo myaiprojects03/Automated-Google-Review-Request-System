@@ -1,0 +1,36 @@
+{% macro email_chip(status) %}
+{%- set s = status.value if status.value is defined else status -%}
+<span class="chip {{ {'sent':'good','pending':'info','skipped':'muted','failed':'bad'}.get(s, 'muted') }}">{{ {'pending':'Waiting to send'}.get(s, s | capitalize) }}</span>
+{%- endmacro %}
+
+{% macro reminder_chip(status) %}
+{%- if status is none -%}<span class="muted">—</span>
+{%- else -%}
+{%- set s = status.value if status.value is defined else status -%}
+<span class="chip {{ {'sent':'good','pending':'info','cancelled':'muted'}.get(s, 'muted') }}">{{ s | capitalize }}</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro review_chip(status) %}
+{%- set s = status.value if status.value is defined else status -%}
+{%- if s == 'received' -%}<span class="chip good">Received</span>{%- else -%}<span class="muted">Not yet</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro level_chip(level) %}
+<span class="chip {{ {'info':'muted','warning':'warn','error':'bad'}.get(level, 'muted') }}">{{ level }}</span>
+{%- endmacro %}
+
+{% macro pager(paging, path, params) %}
+{% if paging.pages > 1 %}
+<div class="pager">
+  <span>{{ paging.total }} result(s) · page {{ paging.page }} of {{ paging.pages }}</span>
+  <span>
+    {% if paging.page > 1 %}<a href="{{ path }}?{{ (params | dictsort + [('page', paging.page - 1)]) | urlencode }}">← Newer</a>{% endif %}
+    {% if paging.page > 1 and paging.page < paging.pages %} · {% endif %}
+    {% if paging.page < paging.pages %}<a href="{{ path }}?{{ (params | dictsort + [('page', paging.page + 1)]) | urlencode }}">Older →</a>{% endif %}
+  </span>
+</div>
+{% elif paging.total %}<div class="pager"><span>{{ paging.total }} result(s)</span></div>{% endif %}
+{% endmacro %}
+
+{% macro csrf_field(token) %}<input type="hidden" name="csrf_token" value="{{ token }}">{% endmacro %}

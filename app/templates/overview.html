@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import level_chip %}
+{% block title %}Home{% endblock %}
+{% block content %}
+
+<div class="pagehead">
+  <div>
+    <h1>{{ greeting }}, Admin 👋</h1>
+    <p class="sub">Here's what's happening with your review requests.</p>
+  </div>
+  <div class="tools">
+    <form class="searchpill" method="get" action="/dashboard/requests" role="search">
+      {{ icon("search", 16) }}<input type="search" name="q" placeholder="Search requests…" aria-label="Search requests" maxlength="100">
+    </form>
+    <details class="range">
+      <summary aria-label="Choose the period shown">{{ icon("calendar", 16) }}<span>{{ window.start | d }} – {{ window.end | d }}</span>{{ icon("chevron", 14) }}</summary>
+      <div class="rangemenu">
+        {% for key, label in ranges %}<a href="/dashboard?range={{ key }}" class="{{ 'on' if key == window.key }}">{{ label }}</a>{% endfor %}
+      </div>
+    </details>
+    <a class="btn dark" href="/dashboard/requests/export.csv">{{ icon("download", 16) }} Export</a>
+  </div>
+</div>
+
+{% if queue.failed %}
+<div class="flash error">{{ queue.failed }} request(s) could not be emailed. <a href="/dashboard/requests?status=failed">Review them</a>.</div>
+{% endif %}
+
+{# ---- the five number cards ---- #}
+<section class="kpis" aria-label="Key numbers for {{ window.label | lower }}">
+  {% for k in data.kpis %}
+  <div class="kpi" data-kpi="{{ k.key }}">
+    <div class="kpi-label">{{ k.label }}</div>
+    <div class="kpi-value"><span data-value>{{ k.value }}</span><span class="kpi-unit">{{ k.unit }}</span></div>
+    <div class="kpi-delta {{ k.delta.tone }}">{% if k.delta.lead %}<b>{{ k.delta.lead }}</b> {% endif %}{{ k.delta.rest }}</div>
+    <svg class="spark" width="{{ k.chart.width }}" height="{{ k.chart.height }}" viewBox="0 0 {{ k.chart.width }} {{ k.chart.height }}" role="img" aria-label="{{ k.label }} over time: {{ k.spark | join(', ') }}">
+      {% for b in k.chart.bars %}<rect class="grow" style="animation-delay:{{ b.delay }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="2.5" fill="{{ '#2b59ff' if b.hot else '#dfe2ea' }}"/>{% endfor %}
+    </svg>
+  </div>
+  {% endfor %}
+</section>
+
+{# ---- big charts ---- #}
+<section class="charts2">
+  <div class="card" data-chart="bars">
+    <div class="cardhead">
+      <div class="title"><span class="ico">{{ icon("chart", 16) }}</span>Review requests sent</div>
+      <a class="go" href="/dashboard/requests?status=sent" aria-label="See sent requests">{{ icon("arrow", 14) }}</a>
+    </div>
+    <svg class="chart" viewBox="0 0 {{ bars.width }} {{ bars.height }}" role="img"
+         aria-label="Review requests sent, {{ window.label | lower }}: {% for b in bars.bars %}{{ b.label }}: {{ b.value }}{{ ', ' if not loop.last }}{% endfor %}">
+      <g class="axis">
+        {% for t in bars.ticks %}
+        <line class="gridline" x1="{{ bars.left }}" x2="{{ bars.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+        <text x="{{ bars.left - 10 }}" y="{{ t.y | float + 4 }}" text-anchor="end">{{ t.label }}</text>
+        {% endfor %}
+      </g>
+      {% for b in bars.bars %}
+      <g class="bar grow{{ ' hot' if b.hot }}" style="animation-delay:{{ b.delay }}">
+        <title>{{ b.label }}: {{ b.value }} sent</title>
+        <polygon class="side" points="{{ b.side }}"/><polygon class="front" points="{{ b.front }}"/><polygon class="top" points="{{ b.top }}"/>
+      </g>
+      <text class="xlabel" x="{{ b.label_x }}" y="{{ bars.label_y }}" text-anchor="middle">{{ b.label }}</text>
+      {% endfor %}
+    </svg>
+  </div>
+
+  <div class="card" data-chart="line">
+    <div class="cardhead">
+      <div class="title"><span class="ico">{{ icon("mail", 16) }}</span>Emails sent over time</div>
+      <a class="go" href="/dashboard/emails" aria-label="See the email history">{{ icon("arrow", 14) }}</a>
+    </div>
+    {% if line.empty %}
+    <div class="chartnote">No emails were sent in this period.</div>
+    {% else %}
+    <svg class="chart" viewBox="0 0 {{ line.width }} {{ line.height }}" role="img"
+         aria-label="Emails sent per day, {{ window.label | lower }}: {{ data.line['values'] | join(', ') }}">
+      <defs><linearGradient id="stepfade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b59ff" stop-opacity=".16"/><stop offset="1" stop-color="#2b59ff" stop-opacity="0"/></linearGradient></defs>
+      <g class="axis">
+        {% for t in line.ticks %}
+        <line class="gridline" x1="{{ line.left }}" x2="{{ line.right }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+        <text x="{{ line.left - 10 }}" y="{{ t.y | float + 4 }}" text-anchor="end">{{ t.label }}</text>
+        {% endfor %}
+      </g>
+      <path class="steparea" d="{{ line.area }}"/>
+      <path class="stepline" pathLength="1" d="{{ line.line }}"/>
+      {% for l in line.labels %}<text class="xlabel" x="{{ l.x }}" y="{{ line.label_y }}" text-anchor="middle">{{ l.label }}</text>{% endfor %}
+    </svg>
+    {% endif %}
+  </div>
+</section>
+
+<section class="charts3">
+  <div class="card" data-chart="gauge">
+    <div class="cardhead">
+      <div class="title"><span class="ico">{{ icon("star", 16) }}</span>Review rate</div>
+      <a class="go" href="/dashboard/requests?status=reviewed" aria-label="See requests with a review">{{ icon("arrow", 14) }}</a>
+    </div>
+    <svg class="chart gauge" viewBox="0 0 {{ gauge.width }} {{ gauge.height }}" role="img"
+         aria-label="{% if gauge.has_value %}{{ gauge.value | round | int }} percent of people who were sent a request left a review{% else %}No requests were sent in this period{% endif %}">
+      {% for t in gauge.ticks %}<line class="tick{{ ' major' if t.major }}{{ ' on' if t.on }}" x1="{{ t.x1 }}" y1="{{ t.y1 }}" x2="{{ t.x2 }}" y2="{{ t.y2 }}"/>{% endfor %}
+      {% for l in gauge.labels %}<text x="{{ l.x }}" y="{{ l.y }}">{{ l.text }}</text>{% endfor %}
+      <text class="big" x="{{ gauge.cx }}" y="{{ gauge.cy | float - 6 }}" data-gauge>{{ (gauge.value | round | int | string ~ '%') if gauge.has_value else '—' }}</text>
+      <text class="cap" x="{{ gauge.cx }}" y="{{ gauge.cy | float + 18 }}">Reviews per request sent</text>
+    </svg>
+    <p class="small muted" style="text-align:center;margin:0">
+      {% if data.sent_in_window %}{{ data.reviewed }} of {{ data.sent_in_window }} people who were sent a request left a review{% else %}No requests were sent in this period{% endif %}
+    </p>
+  </div>
+
+  <div class="card" data-chart="ring">
+    <div class="cardhead">
+      <div class="title"><span class="ico">{{ icon("pie", 16) }}</span>What happened to paid invoices</div>
+      <a class="go" href="/dashboard/requests" aria-label="See all requests">{{ icon("arrow", 14) }}</a>
+    </div>
+    <svg class="chart ring" viewBox="0 0 200 200" style="max-width:230px;margin:0 auto" role="img"
+         aria-label="{% for a in ring.arcs %}{{ a.label }}: {{ a.count }}{{ ', ' if not loop.last }}{% endfor %}">
+      <circle class="ring-track" cx="100" cy="100" r="{{ ring.radius }}"/>
+      {% for a in ring.arcs if a.count %}
+      <circle class="ring-arc tone-{{ a.tone }}" cx="100" cy="100" r="{{ ring.radius }}" fill="none"
+              stroke-dasharray="{{ a.dash }} {{ a.rest }}" stroke-dashoffset="{{ a.offset }}" transform="rotate(-90 100 100)"><title>{{ a.label }}: {{ a.count }}</title></circle>
+      {% endfor %}
+      <text class="big" x="100" y="106" data-ring>{{ ring.total }}</text>
+      <text class="cap" x="100" y="128">Paid invoices</text>
+    </svg>
+    <div class="legend">{% for a in ring.arcs %}<span><i class="tone-{{ a.tone }}"></i>{{ a.label }} · {{ a.count }}</span>{% endfor %}</div>
+  </div>
+
+  <div class="card" data-chart="reasons">
+    <div class="cardhead">
+      <div class="title"><span class="ico">{{ icon("list", 16) }}</span>Why requests were skipped</div>
+      <a class="go" href="/dashboard/requests?status=skipped" aria-label="See skipped requests">{{ icon("arrow", 14) }}</a>
+    </div>
+    {% if reasons %}
+    {% for r in reasons %}
+    <div class="meter" data-reason="{{ r.label }}">
+      <div class="meter-top"><span>{{ r.label }}</span><b>{{ r.count }} · {{ r.pct }}%</b></div>
+      <div class="meter-bar"><div class="meter-fill tone-{{ r.tone }}" style="width:{{ r.pct }}%"></div></div>
+    </div>
+    {% endfor %}
+    {% else %}<div class="chartnote">Nothing was skipped in this period.</div>{% endif %}
+  </div>
+</section>
+
+{# ---- the working parts: queue, system status, problems ---- #}
+<section class="statusrow">
+  <div class="card">
+    <div class="cardhead"><div class="title"><span class="ico">{{ icon("clock", 16) }}</span>Queue</div></div>
+    <div class="factrows">
+      <div class="factrow"><span>Waiting to send</span><b data-queue="waiting">{{ queue.waiting }}</b></div>
+      <div class="factrow"><span>Reminders scheduled</span><b data-queue="reminders_scheduled">{{ queue.reminders_scheduled }}</b></div>
+      <div class="factrow"><span>Reminders due now</span><b class="{{ 'attn' if queue.reminders_due }}" data-queue="reminders_due">{{ queue.reminders_due }}</b></div>
+      <div class="factrow"><span>Failed to send</span><b class="{{ 'alert' if queue.failed }}" data-queue="failed">{{ queue.failed }}</b></div>
+      <div class="factrow"><span>Customers</span><b data-queue="customers">{{ queue.customers }}</b></div>
+      <div class="factrow"><span>Unsubscribed</span><b data-queue="unsubscribed">{{ queue.unsubscribed }}</b></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="cardhead"><div class="title"><span class="ico">{{ icon("check", 16) }}</span>System status</div></div>
+    <div class="factrows">
+      <div class="factrow"><span>Invoice source</span><b>{{ source_name }}</b></div>
+      <div class="factrow"><span>Last check</span><b>{% if last_sync_at %}{{ last_sync_at[:16] | replace("T", " ") }} UTC{% else %}<span class="muted">not run yet</span>{% endif %}</b></div>
+      <div class="factrow"><span>Invoice check</span><b><span class="dot {{ 'good' if sync_status == 'ok' else ('warn' if sync_status in ('not_ready', 'not run yet') else 'bad') }}"></span>{{ sync_status }}</b></div>
+      <div class="factrow"><span>Email mode</span><b>{{ 'Outbox' if settings.email_mode == 'outbox' else 'SMTP' }}</b></div>
+      <div class="factrow"><span>Email sending</span><b><span class="dot {{ 'good' if email_status == 'ok' else ('warn' if email_status == 'not_ready' else 'bad') }}"></span>{{ email_status }}</b></div>
+    </div>
+    {% if sync_message or email_message %}<p class="small muted" style="margin:10px 0 0">{{ sync_message }} {{ email_message }}</p>{% endif %}
+    {% if last_sync_result %}<p class="small muted" style="margin:10px 0 0">{{ last_sync_result }}</p>{% endif %}
+  </div>
+
+  <div class="card">
+    <div class="cardhead">
+      <div class="title"><span class="ico">{{ icon("alert", 16) }}</span>Needs attention</div>
+      <a class="go" href="/dashboard/log?level=problems" aria-label="All warnings and errors">{{ icon("arrow", 14) }}</a>
+    </div>
+    {% if problems %}
+    <table>
+      {% for e in problems %}
+      <tr><td class="nowrap">{{ level_chip(e.level) }}</td><td>{{ e.message }}<div class="muted small">{{ e.created_at | dt }}</div></td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<div class="empty">Nothing needs attention.</div>{% endif %}
+  </div>
+</section>
+
+<div class="card">
+  <div class="cardhead">
+    <div class="title"><span class="ico">{{ icon("activity", 16) }}</span>Recent activity</div>
+    <a class="go" href="/dashboard/log" aria-label="Full activity log">{{ icon("arrow", 14) }}</a>
+  </div>
+  {% if recent %}
+  <div class="tablewrap"><table>
+    {% for e in recent %}
+    <tr><td class="nowrap muted small">{{ e.created_at | dt }}</td><td class="nowrap">{{ level_chip(e.level) }}</td><td>{{ e.message }}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty">Nothing has happened yet. Run a check from the <a href="/dashboard/tools">Tools</a> page.</div>{% endif %}
+</div>
+{% endblock %}

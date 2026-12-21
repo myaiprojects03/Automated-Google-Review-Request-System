@@ -1,4 +1,5 @@
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from app import clock
@@ -14,6 +15,27 @@ def _reset_clock():
     clock.reset()
 
 
+ADMIN_PASSWORD = "test-admin-password"
+
+
+@pytest.fixture(autouse=True)
+def _logged_in_test_clients(monkeypatch):
+    """Test clients start out logged in, so tests about other things need not log in.
+
+    Tests about the login itself clear the cookies first (client.cookies.clear()).
+    """
+    original_enter = TestClient.__enter__
+
+    def enter(self):
+        client = original_enter(self)
+        settings = getattr(getattr(self.app, "state", None), "settings", None)
+        if settings is not None and settings.admin_password.get_secret_value():
+            self.post("/login", data={"password": settings.admin_password.get_secret_value()}, follow_redirects=False)
+        return client
+
+    monkeypatch.setattr(TestClient, "__enter__", enter)
+
+
 @pytest.fixture
 def settings(tmp_path):
     """Settings for tests: ignores the real .env and uses temporary files."""
@@ -24,6 +46,7 @@ def settings(tmp_path):
         qb_mode="simulated",
         email_mode="outbox",
         secret_key="test-secret-key",
+        admin_password=ADMIN_PASSWORD,
     )
 
 

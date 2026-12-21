@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import level_chip, pager %}
+{% block title %}Activity log{% endblock %}
+{% block content %}
+<h1>Activity log</h1>
+<p class="sub">Everything the system did, and every problem it ran into. Newest first.</p>
+
+<form class="filters" method="get" action="/dashboard/log">
+  <div><label for="level">Show</label>
+    <select id="level" name="level">
+      {% for value, label in [("","Everything"),("problems","Warnings and errors"),("error","Errors only"),("warning","Warnings only"),("info","Information only")] %}
+      <option value="{{ value }}" {{ 'selected' if level == value }}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <div><label for="q">Search</label><input id="q" name="q" value="{{ q }}" placeholder="Words, event or invoice"></div>
+  <button type="submit">Filter</button>
+  {% if q or level %}<a class="btn" style="background:#fff;color:var(--ink);border:1px solid var(--line)" href="/dashboard/log">Clear</a>{% endif %}
+</form>
+
+<div class="card tablewrap">
+  {% if rows %}
+  <table>
+    <thead><tr><th>Time</th><th>Level</th><th>What happened</th><th>Invoice</th></tr></thead>
+    <tbody>
+    {% for e in rows %}
+      <tr>
+        <td class="nowrap muted small">{{ e.created_at | dt }}</td>
+        <td>{{ level_chip(e.level) }}</td>
+        <td>{{ e.message }}<div class="muted small">{{ e.event }}</div></td>
+        <td class="nowrap small">{{ e.invoice_id or "" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty">Nothing logged.</div>{% endif %}
+</div>
+{{ pager(paging, "/dashboard/log", {"q": q, "level": level}) }}
+{% endblock %}

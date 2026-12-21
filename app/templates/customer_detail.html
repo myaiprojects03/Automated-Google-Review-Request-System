@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_macros.html" import email_chip, reminder_chip, review_chip %}
+{% block title %}{{ c.name }}{% endblock %}
+{% block content %}
+<p class="small"><a href="/dashboard/customers">← All customers</a></p>
+<h1>{{ c.name }}</h1>
+<p class="sub">{{ c.email or "No email on file" }} · QuickBooks ID {{ c.qb_customer_id }}</p>
+
+<div class="card">
+  <dl class="facts">
+    <dt>Standing</dt><dd><span class="chip {{ standing[1] }}">{{ standing[0] }}</span></dd>
+    <dt>Next request allowed</dt><dd>{{ c.next_eligible_at | d if c.next_eligible_at else "any time" }}</dd>
+    <dt>Unsubscribed</dt><dd>{{ c.unsubscribed_at | dt if c.unsubscribed_at else "No" }}</dd>
+    {% if related %}
+    <dt>Same email under</dt>
+    <dd>{% for o in related %}<a href="/dashboard/customers/{{ o.id }}">{{ o.name }}</a> ({{ o.qb_customer_id }}){{ ", " if not loop.last }}{% endfor %}
+      <div class="muted small">These records are treated as one person.</div></dd>
+    {% endif %}
+  </dl>
+</div>
+
+<div class="card tablewrap">
+  <h2>Request history</h2>
+  {% if rows %}
+  <table>
+    <thead><tr><th>Invoice</th><th>Paid</th><th>Email</th><th>Reminder</th><th>Review</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="nowrap">{{ r.invoice_id }}</td>
+        <td class="nowrap">{{ r.payment_date | d }}</td>
+        <td>{{ email_chip(r.email_status) }}{% if r.skip_reason %}<div class="muted small">{{ r.skip_reason }}</div>{% elif r.initial_email_sent_at %}<div class="muted small">{{ r.initial_email_sent_at | d }}</div>{% endif %}</td>
+        <td>{{ reminder_chip(r.reminder_status) }}</td>
+        <td>{{ review_chip(r.review_status) }}</td>
+        <td><a href="/dashboard/requests/{{ r.id }}">Open</a></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty">No requests for this customer.</div>{% endif %}
+</div>
+{% endblock %}

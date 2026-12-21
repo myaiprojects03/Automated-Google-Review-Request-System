@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import pager %}
+{% block title %}Emails{% endblock %}
+{% block content %}
+<h1>Email history</h1>
+<p class="sub">Every email the system sent or tried to send.{% if settings.email_mode == 'outbox' %} In outbox mode nothing leaves the app: this list <em>is</em> the delivery.{% endif %}</p>
+
+<form class="filters" method="get" action="/dashboard/emails">
+  <div><label for="kind">Type</label>
+    <select id="kind" name="kind">
+      {% for value, label in [("","All"),("initial","First email"),("reminder","Reminder")] %}<option value="{{ value }}" {{ 'selected' if kind == value }}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <div><label for="status">Result</label>
+    <select id="status" name="status">
+      {% for value, label in [("","All"),("sent","Sent"),("failed","Failed")] %}<option value="{{ value }}" {{ 'selected' if status == value }}>{{ label }}</option>{% endfor %}
+    </select></div>
+  <button type="submit">Filter</button>
+</form>
+
+<div class="card">
+  {% if rows %}
+  {% for e in rows %}
+  <details style="padding:8px 0;border-bottom:1px solid var(--line)">
+    <summary>
+      <span class="muted small">{{ e.created_at | dt }}</span> ·
+      {{ e.kind | capitalize }} to <strong>{{ e.recipient }}</strong> ·
+      <span class="chip {{ 'good' if e.status == 'sent' else 'bad' }}">{{ e.status }}</span>
+      <span class="muted small">({{ e.mode }})</span>
+    </summary>
+    <div class="small" style="margin-top:8px">Subject: <strong>{{ e.subject }}</strong> · <a href="/dashboard/requests/{{ e.review_request_id }}">Open request</a></div>
+    {% if e.error %}<div class="small" style="color:var(--bad);margin-top:4px">{{ e.error }}</div>{% endif %}
+    <pre class="mail">{{ e.body_text }}</pre>
+  </details>
+  {% endfor %}
+  {% else %}<div class="empty">No emails yet.</div>{% endif %}
+</div>
+{{ pager(paging, "/dashboard/emails", {"kind": kind, "status": status}) }}
+{% endblock %}

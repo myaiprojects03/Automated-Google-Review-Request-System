@@ -1,0 +1,46 @@
+{% from "_icons.html" import icon %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{% block title %}{{ settings.app_name }}{% endblock %} · {{ settings.app_name }}</title>
+<link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+<div class="shell{{ '' if logged_in else ' narrow' }}">
+{% if logged_in %}
+  <header class="topbar">
+    <a class="brand" href="/dashboard" aria-label="{{ settings.company_name }} home">
+      <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#2b59ff"/><path d="M17 7l2.9 6 6.6.9-4.8 4.6 1.2 6.5L17 21.9l-5.9 3.1 1.2-6.5-4.8-4.6 6.6-.9z" fill="#fff"/></svg>
+      <span>{{ settings.company_name }}</span>
+    </a>
+    <nav class="pills" aria-label="Main">
+      {% for key, label, href, ic in [("overview","Home","/dashboard","home"),("requests","Requests","/dashboard/requests","requests"),("customers","Customers","/dashboard/customers","users"),("emails","Emails","/dashboard/emails","mail"),("log","Activity","/dashboard/log","activity"),("tools","Tools","/dashboard/tools","sliders")] %}
+      <a href="{{ href }}" class="pill{{ ' on' if active == key }}"{% if active == key %} aria-current="page"{% endif %}>{{ icon(ic, 16) }}{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <div class="actions">
+      <a class="iconbtn" href="/dashboard/log?level=problems" aria-label="{{ 'Warnings and errors: ' ~ attention ~ ' in the last 7 days' if attention else 'No recent warnings or errors' }}" title="Warnings and errors">
+        {{ icon("bell", 18) }}{% if attention %}<span class="badge"></span>{% endif %}
+      </a>
+      <details class="user">
+        <summary class="avatar" aria-label="Account menu">AD</summary>
+        <div class="usermenu">
+          <div class="who">Signed in as admin</div>
+          <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="secondary" type="submit">{{ icon("logout", 16) }} Log out</button></form>
+        </div>
+      </details>
+    </div>
+  </header>
+{% endif %}
+
+  {% if logged_in and clock_days_ahead %}
+  <div class="banner"><strong>Demo clock:</strong> the app thinks it is {{ now | d }} ({{ '%g' | format(clock_days_ahead) }} day(s) ahead of real time). <a href="/dashboard/tools#simulator">Change</a></div>
+  {% endif %}
+  {% if flash %}<div class="flash {{ flash[0] }}" role="status">{{ flash[1] }}</div>{% endif %}
+
+  {% block content %}{% endblock %}
+</div>
+</body>
+</html>

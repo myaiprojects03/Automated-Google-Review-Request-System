@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field %}
+{% block title %}Tools{% endblock %}
+{% block content %}
+<h1>Tools</h1>
+<p class="sub">Run things now instead of waiting for the {{ settings.poll_interval_seconds // 60 }}-minute timer.</p>
+
+<div class="card">
+  <h2>Run now</h2>
+  <div class="row">
+    <form method="post" action="/dashboard/tools/sync">{{ csrf_field(csrf) }}<button type="submit">Check for paid invoices now</button></form>
+    <form method="post" action="/dashboard/tools/emails">{{ csrf_field(csrf) }}<button type="submit">Send due emails now</button></form>
+  </div>
+  <p class="small muted" style="margin-bottom:0">The first looks for newly paid invoices and applies the rules. The second sends the emails and reminders that are ready.</p>
+</div>
+
+{% if qb is defined %}
+<div class="card">
+  <h2>QuickBooks connection</h2>
+  <dl class="facts">
+    <dt>Keys in .env</dt><dd>{{ "Present" if qb.configured else "Missing: set QB_CLIENT_ID and QB_CLIENT_SECRET" }}</dd>
+    <dt>Connected</dt><dd>{{ "Yes" if qb.connected else "No" }}</dd>
+    {% if qb.realm_id %}<dt>Company ID</dt><dd>{{ qb.realm_id }}</dd>{% endif %}
+  </dl>
+  <div class="row" style="margin-top:12px">
+    <a class="btn" href="/qb/connect">{{ "Reconnect" if qb.connected else "Connect to QuickBooks" }}</a>
+    {% if qb.connected %}
+    <form method="post" action="/dashboard/tools/qb-disconnect">{{ csrf_field(csrf) }}<button type="submit" class="secondary">Disconnect</button></form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+{% if sim_customers is defined %}
+<div class="card" id="simulator">
+  <h2>Simulated QuickBooks</h2>
+  <p class="muted" style="margin-top:0">A stand-in for QuickBooks, so the whole flow can be tried without a real account. Create a customer and an invoice, pay it, then run a check.</p>
+
+  <div class="two">
+    <form method="post" action="/dashboard/tools/sim/customer" class="actionbox">
+      {{ csrf_field(csrf) }}
+      <strong>New customer</strong>
+      <div class="row" style="margin-top:8px">
+        <div><label for="c_name">Name</label><input id="c_name" name="name" required maxlength="200"></div>
+        <div><label for="c_email">Email</label><input id="c_email" name="email" placeholder="leave empty or mistype to test skipping" maxlength="320"></div>
+        <button type="submit">Add</button>
+      </div>
+    </form>
+
+    <form method="post" action="/dashboard/tools/sim/invoice" class="actionbox">
+      {{ csrf_field(csrf) }}
+      <strong>New invoice</strong>
+      <div class="row" style="margin-top:8px">
+        <div><label for="i_cust">Customer</label>
+          <select id="i_cust" name="customer_id" required>{% for c in sim_customers %}<option value="{{ c.ref }}">{{ c.name }} ({{ c.ref }})</option>{% endfor %}</select></div>
+        <div><label for="i_amt">Amount ($)</label><input id="i_amt" name="amount" value="150.00" size="8" required></div>
+        <button type="submit"{% if not sim_customers %} disabled{% endif %}>Create</button>
+      </div>
+    </form>
+
+    <form method="post" action="/dashboard/tools/sim/customer-email" class="actionbox">
+      {{ csrf_field(csrf) }}
+      <strong>Change a customer's email</strong>
+      <div class="row" style="margin-top:8px">
+        <div><label for="e_cust">Customer</label>
+          <select id="e_cust" name="customer_id" required>{% for c in sim_customers %}<option value="{{ c.ref }}">{{ c.name }} ({{ c.email or "no email" }})</option>{% endfor %}</select></div>
+        <div><label for="e_email">New email</label><input id="e_email" name="email" maxlength="320"></div>
+        <button type="submit"{% if not sim_customers %} disabled{% endif %}>Save</button>
+      </div>
+    </form>
+
+    <div class="actionbox">
+      <strong>The app's clock</strong>
+      <p class="small muted" style="margin:4px 0 8px">Jump forward to see a reminder come due or the 6-month wait end. Moving it only goes forward.</p>
+      <form method="post" action="/dashboard/tools/sim/clock-advance" class="row">
+        {{ csrf_field(csrf) }}
+        <div><label for="days">Days</label><input id="days" name="days" type="number" min="1" max="1000" value="7" style="width:90px" required></div>
+        <button type="submit">Jump forward</button>
+      </form>
+      <form method="post" action="/dashboard/tools/sim/clock-reset" style="margin-top:8px">{{ csrf_field(csrf) }}<button type="submit" class="secondary small">Reset to real time</button></form>
+    </div>
+  </div>
+
+  <h2 style="margin-top:20px">Simulated invoices</h2>
+  {% if sim_invoices %}
+  <div class="tablewrap"><table>
+    <thead><tr><th>Invoice</th><th>Customer</th><th>Total</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for i in sim_invoices %}
+      <tr>
+        <td class="nowrap">{{ i.ref }}</td><td>{{ i.customer }}</td>
+        <td>${{ "%.2f" | format(i.total) }}</td><td>${{ "%.2f" | format(i.balance) }}</td>
+        <td><span class="chip {{ i.css }}">{{ i.label }}</span></td>
+        <td>
+          <div class="row" style="align-items:center">
+            {% if i.payable %}
+            <form method="post" action="/dashboard/tools/sim/pay" class="row" style="align-items:center">
+              {{ csrf_field(csrf) }}<input type="hidden" name="invoice_id" value="{{ i.ref }}">
+              <input name="amount" placeholder="full" size="6" aria-label="Amount to pay, empty for the full balance">
+              <button type="submit" class="small">Pay</button>
+            </form>
+            {% endif %}
+            {% if i.label == "Paid" %}
+            <form method="post" action="/dashboard/tools/sim/touch">{{ csrf_field(csrf) }}<input type="hidden" name="invoice_id" value="{{ i.ref }}"><button type="submit" class="secondary small" title="Pretend the same payment event arrived again">Replay</button></form>
+            {% endif %}
+            {% if i.voidable %}
+            <form method="post" action="/dashboard/tools/sim/void">{{ csrf_field(csrf) }}<input type="hidden" name="invoice_id" value="{{ i.ref }}"><button type="submit" class="secondary small">Void</button></form>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<div class="empty">No invoices yet. Create a customer, then an invoice.</div>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

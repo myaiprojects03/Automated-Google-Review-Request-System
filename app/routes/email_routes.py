@@ -1,7 +1,5 @@
-"""Sending emails by hand, the email history (outbox), and the public unsubscribe page.
-
-There is no login yet (Phase 5), so /emails/* is for localhost use only.
-/unsubscribe/* is meant to be public: customers click it from their inbox.
+"""Sending emails by hand and the email history (admin only), plus the unsubscribe
+page, which is public on purpose: customers click it from their inbox.
 """
 
 import html
@@ -16,7 +14,8 @@ from app.emails import run_emails
 from app.models import Customer, EmailLog
 from app.unsubscribe import apply_unsubscribe, read_token
 
-router = APIRouter(tags=["Emails"])
+router = APIRouter(tags=["Emails"])  # needs the admin login (set in main.py)
+public_router = APIRouter(tags=["Unsubscribe"])  # open to everyone
 
 
 @router.post("/emails/run")
@@ -78,7 +77,7 @@ def _customer_for(request: Request, session: Session, token: str) -> Customer:
     return customer
 
 
-@router.get("/unsubscribe/{token}", response_class=HTMLResponse)
+@public_router.get("/unsubscribe/{token}", response_class=HTMLResponse)
 def unsubscribe_page(token: str, request: Request, session: Session = Depends(get_session)):
     """Shows a confirm button. Opening the link alone changes nothing, because mail
     scanners open links automatically and must not unsubscribe people by accident."""
@@ -92,7 +91,7 @@ def unsubscribe_page(token: str, request: Request, session: Session = Depends(ge
     return _page("Unsubscribe", "Click the button to stop receiving review emails from us.", button=button)
 
 
-@router.post("/unsubscribe/{token}", response_class=HTMLResponse)
+@public_router.post("/unsubscribe/{token}", response_class=HTMLResponse)
 def unsubscribe_confirm(token: str, request: Request, session: Session = Depends(get_session)):
     """The confirm button, and also the one-click request that mail apps send."""
     try:

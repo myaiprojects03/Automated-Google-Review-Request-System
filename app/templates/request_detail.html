@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% from "_macros.html" import email_chip, reminder_chip, review_chip, level_chip, csrf_field %}
+{% block title %}Request {{ r.invoice_id }}{% endblock %}
+{% block content %}
+<p class="small"><a href="/dashboard/requests">← All requests</a></p>
+<h1>Invoice {{ r.invoice_id }}</h1>
+<p class="sub">{{ r.customer.name }} · paid {{ r.payment_date | d }}</p>
+
+<div class="two">
+  <div class="card">
+    <h2>Customer</h2>
+    <dl class="facts">
+      <dt>Name</dt><dd><a href="/dashboard/customers/{{ r.customer.id }}">{{ r.customer.name }}</a></dd>
+      <dt>Email</dt><dd>{{ r.customer.email or "none on file" }}</dd>
+      <dt>Standing</dt><dd><span class="chip {{ standing[1] }}">{{ standing[0] }}</span></dd>
+    </dl>
+  </div>
+
+  <div class="card">
+    <h2>Status</h2>
+    <dl class="facts">
+      <dt>First email</dt>
+      <dd>{{ email_chip(r.email_status) }}
+        {% if r.initial_email_sent_at %}<span class="muted small"> {{ r.initial_email_sent_at | dt }}</span>{% endif %}
+        {% if r.skip_reason %}<div class="small">{{ r.skip_reason }}</div>{% endif %}
+        {% if r.last_error %}<div class="small" style="color:var(--bad)">{{ r.last_error }}</div>{% endif %}
+        {% if r.email_attempts %}<div class="muted small">{{ r.email_attempts }} attempt(s)</div>{% endif %}</dd>
+      <dt>Reminder</dt>
+      <dd>{{ reminder_chip(r.reminder_status) }}
+        {% if r.reminder_status and r.reminder_status.value == 'pending' %}<span class="muted small"> due {{ r.reminder_due_at | dt }}</span>{% endif %}
+        {% if r.reminder_sent_at %}<span class="muted small"> sent {{ r.reminder_sent_at | dt }}</span>{% endif %}
+        {% if r.reminder_note %}<div class="muted small">{{ r.reminder_note }}</div>{% endif %}</dd>
+      <dt>Review</dt>
+      <dd>{{ review_chip(r.review_status) }}{% if r.review_received_at %}<span class="muted small"> {{ r.review_received_at | dt }}</span>{% endif %}</dd>
+    </dl>
+  </div>
+</div>
+
+{% if can_mark %}
+<div class="card">
+  <h2>Customer left a review?</h2>
+  <p class="muted" style="margin-top:0">Marking the review as received cancels any reminder that has not gone out, and stops new review requests to this customer for {{ settings.suppression_months }} months from the review date.</p>
+  <details class="actionbox">
+    <summary><strong>Mark review as received…</strong></summary>
+    <form method="post" action="/dashboard/requests/{{ r.id }}/review-received" style="margin-top:12px">
+      {{ csrf_field(csrf) }}
+      <div class="row">
+        <div><label for="received_on">Date the review arrived</label>
+          <input id="received_on" type="date" name="received_on" value="{{ today }}" max="{{ today }}"{% if earliest %} min="{{ earliest }}"{% endif %} required></div>
+        <button type="submit">Confirm: review received</button>
+      </div>
+      <p class="small muted" style="margin-bottom:0">This cannot be undone from the dashboard.</p>
+    </form>
+  </details>
+</div>
+{% endif %}
+
+{% if r.email_status.value == 'failed' %}
+<div class="card">
+  <h2>Email failed</h2>
+  {% if interrupted %}
+  <p class="muted" style="margin-top:0"><strong>Check before retrying.</strong> The app stopped while this email was being sent, so it may already have reached the customer. Check the mail server before sending again, to avoid a duplicate.</p>
+  {% else %}
+  <p class="muted" style="margin-top:0">The email could not be delivered. You can put it back in the queue. The rules are checked again before anything is sent.</p>
+  {% endif %}
+  <form method="post" action="/dashboard/requests/{{ r.id }}/retry">{{ csrf_field(csrf) }}<button type="submit" class="secondary">Queue for another try</button></form>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Emails for this request</h2>
+  {% if emails %}
+  {% for e in emails %}
+  <details style="margin-bottom:8px">
+    <summary>{{ e.created_at | dt }} · {{ e.kind | capitalize }} to {{ e.recipient }} · <span class="chip {{ 'good' if e.status == 'sent' else 'bad' }}">{{ e.status }}</span> <span class="muted small">({{ e.mode }})</span></summary>
+    {% if e.error %}<div class="small" style="color:var(--bad);margin-top:6px">{{ e.error }}</div>{% endif %}
+    <div class="small muted" style="margin-top:6px">Subject: {{ e.subject }}</div>
+    <pre class="mail">{{ e.body_text }}</pre>
+  </details>
+  {% endfor %}
+  {% else %}<div class="empty">No email has been recorded for this request.</div>{% endif %}
+</div>
+
+<div class="card">
+  <h2>History</h2>
+  {% if history %}
+  <div class="tablewrap"><table>
+    {% for e in history %}
+    <tr><td class="nowrap muted small">{{ e.created_at | dt }}</td><td class="nowrap">{{ level_chip(e.level) }}</td><td>{{ e.message }}</td></tr>
+    {% endfor %}
+  </table></div>
+  {% else %}<div class="empty">No activity recorded.</div>{% endif %}
+</div>
+{% endblock %}
