@@ -15,7 +15,7 @@ from app import state
 from app.config import Settings, get_settings
 from app.db import get_session, init_db, make_engine
 from app.logging_setup import setup_logging
-from app.routes import qb, sim, sync_routes
+from app.routes import qb, requests, sim, sync_routes
 from app.scheduler import start_scheduler
 from app.sources import build_source
 
@@ -57,6 +57,7 @@ def create_app(
     app = FastAPI(title=settings.app_name, lifespan=lifespan)
 
     app.include_router(sync_routes.router)
+    app.include_router(requests.router)
     if settings.qb_mode == "simulated":
         app.include_router(sim.router)
     else:

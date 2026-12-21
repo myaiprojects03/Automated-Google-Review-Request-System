@@ -1,7 +1,7 @@
 """Finds newly paid invoices and queues a review request for each one.
 
-This step only records the invoice. Deciding whether the customer may be
-emailed (six-month rule, bad email, and so on) is Phase 3.
+Each new invoice is recorded as a pending request, then the eligibility rules
+(app/eligibility.py) decide whether the customer may be emailed.
 
 Safe to run as often as you like: an invoice that is already known is never
 added twice (invoice_id is unique), and a failed run leaves its progress marker
@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app import clock, state
 from app.config import Settings
+from app.eligibility import process_pending
 from app.events import log_event
 from app.models import Customer, EmailStatus, ReviewRequest
 from app.sources.base import InvoiceRecord, InvoiceSource, SourceError, SourceNotReady
@@ -41,6 +42,8 @@ class SyncResult:
     before_go_live: int = 0
     already_known: int = 0
     new_requests: int = 0
+    skipped: int = 0  # requests turned down by the eligibility rules this run
+    ready_to_send: int = 0  # requests that passed the rules and wait to be emailed
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -72,13 +75,20 @@ def _run(settings: Settings, session_factory: sessionmaker[Session], source: Inv
             for record in records:
                 _process(session, record, go_live, result)
 
+            # Apply the eligibility rules to everything still pending, including
+            # requests left over from earlier runs.
+            decided = process_pending(session, settings)
+            result.skipped = decided.skipped
+            result.ready_to_send = len(decided.eligible_ids)
+
             if records:
                 newest = max(r.last_updated for r in records)
                 if saved is None or newest > datetime.fromisoformat(saved):
                     state.set_state(session, watermark_key, newest.isoformat())
 
             result.message = (
-                f"{result.new_requests} new paid invoice(s) queued, {result.checked} checked"
+                f"{result.new_requests} new paid invoice(s) queued, {result.checked} checked; "
+                f"{result.skipped} skipped, {result.ready_to_send} ready to send"
             )
             state.set_state(session, state.LAST_SYNC_AT, clock.now().isoformat())
             state.set_state(session, state.LAST_SYNC_RESULT, result.message)
