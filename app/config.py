@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     smtp_from: str = ""
 
     # Not in .env; these have sensible defaults
+    email_templates_file: Path = PROJECT_ROOT / "email_templates.toml"
+    email_max_attempts: int = 5  # tries per email before giving up
+    reminder_max_delay_days: int = 14  # a reminder later than this is cancelled, not sent
     app_name: str = "Review Request System"
     log_level: str = "INFO"
     log_dir: Path = PROJECT_ROOT / "logs"
@@ -67,7 +70,12 @@ class Settings(BaseSettings):
 
     @property
     def smtp_configured(self) -> bool:
-        return bool(self.smtp_host and self.smtp_user and self.smtp_password.get_secret_value())
+        return bool(
+            self.smtp_host
+            and self.smtp_user
+            and self.smtp_password.get_secret_value()
+            and self.smtp_from
+        )
 
     @property
     def email_ready(self) -> bool:

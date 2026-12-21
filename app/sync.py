@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import clock, state
 from app.config import Settings
 from app.eligibility import process_pending
-from app.events import log_event
+from app.events import log_event, note_status
 from app.models import Customer, EmailStatus, ReviewRequest
 from app.sources.base import InvoiceRecord, InvoiceSource, SourceError, SourceNotReady
 
@@ -176,17 +176,7 @@ def _upsert_customer(session: Session, record: InvoiceRecord) -> Customer:
 
 
 def _note_status(session: Session, status: str, message: str, level: str) -> None:
-    """Log a sync problem once, not on every run, and log when it recovers."""
-    current = f"{status}:{message}"
-    previous = state.get_state(session, state.SYNC_STATUS)
-    if previous == current:
-        return
-    state.set_state(session, state.SYNC_STATUS, current)
-    if status == "ok":
-        if previous is not None:
-            log_event(session, "info", "sync_recovered", "Sync is working again")
-    else:
-        log_event(session, level, f"sync_{status}", message)
+    note_status(session, state.SYNC_STATUS, "sync", status, message, level)
 
 
 def _fail(session_factory: sessionmaker[Session], status: str, message: str, level: str) -> SyncResult:

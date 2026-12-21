@@ -1,0 +1,45 @@
+# Wording of the emails. Edit freely; changes apply the next time an email is
+# sent, with no restart.
+#
+# Placeholders you can use in subject and body:
+#   {customer_name}     the customer's name from QuickBooks
+#   {company_name}      COMPANY_NAME from .env
+#   {review_link}       REVIEW_LINK from .env (required in the body)
+#   {unsubscribe_link}  a personal opt-out link (required in the body)
+#
+# To show a literal curly bracket, double it: {{ or }}.
+
+[initial]
+subject = "Thank you from {company_name}"
+body = """
+Hi {customer_name},
+
+Thank you for choosing {company_name}! We're glad we could help.
+
+If you have a minute, we'd really appreciate a short review on Google. It helps other people find us:
+
+{review_link}
+
+Thanks again,
+The {company_name} team
+
+--
+Prefer not to get emails like this? Unsubscribe: {unsubscribe_link}
+"""
+
+[reminder]
+subject = "A quick reminder from {company_name}"
+body = """
+Hi {customer_name},
+
+Just a friendly reminder from {company_name}. If you haven't had a chance yet, we'd be grateful for a short Google review of your experience:
+
+{review_link}
+
+If you've already left one, thank you so much, and please ignore this message.
+
+The {company_name} team
+
+--
+Prefer not to get emails like this? Unsubscribe: {unsubscribe_link}
+"""

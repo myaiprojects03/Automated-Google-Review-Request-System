@@ -44,6 +44,7 @@ def test_settings_read_environment(monkeypatch):
     monkeypatch.setenv("SMTP_HOST", "smtp.test")
     monkeypatch.setenv("SMTP_USER", "user")
     monkeypatch.setenv("SMTP_PASSWORD", "hunter2-xyz")
+    monkeypatch.setenv("SMTP_FROM", "reviews@example.test")
     s = Settings(_env_file=None)
     assert s.smtp_configured is True
     assert s.email_ready is True

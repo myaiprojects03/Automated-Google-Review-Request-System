@@ -4,6 +4,7 @@ import logging
 
 from sqlalchemy.orm import Session
 
+from app import state
 from app.models import ActivityLog
 
 _logger = logging.getLogger("activity")
@@ -37,3 +38,23 @@ def log_event(
     session.add(entry)
     _logger.log(_LEVELS[level], "%s: %s", event, message)
     return entry
+
+
+def note_status(
+    session: Session, key: str, prefix: str, status: str, message: str, level: str
+) -> None:
+    """Log a background problem once, not on every run, and log when it recovers.
+
+    `key` is where the last status is remembered; events are named
+    "<prefix>_<status>" and "<prefix>_recovered".
+    """
+    current = f"{status}:{message}"
+    previous = state.get_state(session, key)
+    if previous == current:
+        return
+    state.set_state(session, key, current)
+    if status == "ok":
+        if previous is not None:
+            log_event(session, "info", f"{prefix}_recovered", f"{prefix.capitalize()} is working again")
+    else:
+        log_event(session, level, f"{prefix}_{status}", message)

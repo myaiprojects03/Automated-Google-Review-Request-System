@@ -2,7 +2,7 @@
 
 Rules, applied in this order to every request that is still "pending":
 
-1. The customer needs a valid email address.
+1. The customer needs a valid email address, and must not have unsubscribed.
 2. The customer must not have been asked, or have left a review, within the
    last SUPPRESSION_MONTHS months (six by default).
 3. The customer must not have another request that is still active (sent,
@@ -20,6 +20,7 @@ ends.
 address, because one person can exist twice in QuickBooks.
 """
 
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -32,6 +33,8 @@ from app.emailcheck import check_email
 from app.events import log_event
 from app.models import Customer, EmailStatus, ReminderStatus, ReviewRequest, ReviewStatus
 from app.timeutil import add_months
+
+_process_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -51,18 +54,13 @@ def _day(value: datetime) -> str:
     return value.date().isoformat()
 
 
-def _same_customers(session: Session, customer: Customer, normalized_email: str) -> list[Customer]:
+def same_customers(session: Session, customer: Customer) -> list[Customer]:
     """The customer plus any other QuickBooks customer with the same email."""
-    return list(
-        session.scalars(
-            select(Customer).where(
-                or_(
-                    Customer.id == customer.id,
-                    func.lower(func.trim(Customer.email)) == normalized_email,
-                )
-            )
-        )
-    )
+    conditions = [Customer.id == customer.id]
+    normalized = check_email(customer.email).normalized
+    if normalized:
+        conditions.append(func.lower(func.trim(Customer.email)) == normalized)
+    return list(session.scalars(select(Customer).where(or_(*conditions))))
 
 
 def evaluate(session: Session, request: ReviewRequest, settings: Settings, now: datetime) -> Decision:
@@ -73,7 +71,10 @@ def evaluate(session: Session, request: ReviewRequest, settings: Settings, now: 
     if not email.valid:
         return Decision(False, email.code, email.reason)
 
-    same = _same_customers(session, customer, email.normalized)
+    same = same_customers(session, customer)
+    if any(c.unsubscribed_at for c in same):
+        return Decision(False, "unsubscribed", "Customer has unsubscribed from review emails")
+
     others = list(
         session.scalars(
             select(ReviewRequest).where(
@@ -131,7 +132,16 @@ def evaluate(session: Session, request: ReviewRequest, settings: Settings, now: 
 
 
 def process_pending(session: Session, settings: Settings, now: datetime | None = None) -> ProcessResult:
-    """Check every pending request. Skipped ones are saved; the caller commits."""
+    """Check every pending request. Skipped ones are saved; the caller commits.
+
+    Only one check runs at a time (the sync and the email run both call this),
+    so two callers can never decide on the same request at once.
+    """
+    with _process_lock:
+        return _process_pending(session, settings, now)
+
+
+def _process_pending(session: Session, settings: Settings, now: datetime | None) -> ProcessResult:
     now = now or clock.now()
     result = ProcessResult()
 

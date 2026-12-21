@@ -10,6 +10,7 @@ from app.models import SyncState
 CLOCK_OFFSET = "clock_offset_seconds"
 GO_LIVE_DATE = "go_live_date"
 SYNC_STATUS = "sync_status"
+EMAIL_STATUS = "email_status"
 LAST_SYNC_AT = "last_sync_at"
 LAST_SYNC_RESULT = "last_sync_result"
 WATERMARK_PREFIX = "sync_watermark:"
