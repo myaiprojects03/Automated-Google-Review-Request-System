@@ -18,6 +18,7 @@ from app.config import Settings
 logger = logging.getLogger(__name__)
 
 SMTP_TIMEOUT_SECONDS = 20
+_THIS_COMPUTER = {"localhost", "127.0.0.1", "::1"}
 
 
 class MailerNotReady(Exception):
@@ -99,9 +100,15 @@ class SmtpMailer:
                 client = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=SMTP_TIMEOUT_SECONDS)
             with client:
                 client.ehlo()
-                if s.smtp_port != 465 and client.has_extn("starttls"):
-                    client.starttls(context=context)
-                    client.ehlo()
+                if s.smtp_port != 465:
+                    if client.has_extn("starttls"):
+                        client.starttls(context=context)
+                        client.ehlo()
+                    elif s.smtp_host.lower() not in _THIS_COMPUTER:
+                        raise DeliveryError(
+                            "The mail server offers no encryption, so the password was not sent to it",
+                            permanent=False,
+                        )
                 client.login(s.smtp_user, s.smtp_password.get_secret_value())
                 client.send_message(message)
         except smtplib.SMTPAuthenticationError as exc:

@@ -146,7 +146,8 @@ def test_all_time_starts_at_the_first_payment_and_has_nothing_to_compare(session
     session.commit()
     window = stats.make_window(session, "all", NOW)
     assert window.start == days_ago(200) and window.prev_start is None
-    assert stats.make_window(sessionmaker(session.get_bind())(), "all", NOW).start <= NOW  # also when empty
+    with sessionmaker(session.get_bind())() as other:
+        assert stats.make_window(other, "all", NOW).start <= NOW
 
 
 @pytest.mark.parametrize(

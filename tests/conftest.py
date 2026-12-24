@@ -1,10 +1,15 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app import clock
 from app.config import Settings
 from app.db import init_db, make_engine
+from app.models import Base
 
 
 @pytest.fixture(autouse=True)
@@ -36,12 +41,32 @@ def _logged_in_test_clients(monkeypatch):
     monkeypatch.setattr(TestClient, "__enter__", enter)
 
 
+def _empty_database(tmp_path) -> str:
+    """A fresh SQLite file, or the Postgres database named in TEST_DATABASE_URL.
+
+    Set that to run the whole suite against Postgres. Its tables are dropped
+    before every test, so the database name must contain "test".
+    """
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        return f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
+    url = Settings(_env_file=None, database_url=url).database_url
+    assert "test" in (make_url(url).database or ""), "TEST_DATABASE_URL must name a test database"
+    engine = make_engine(url)
+    with engine.begin() as connection:
+        # A test that leaves a connection open would otherwise hang the next one.
+        connection.execute(text("SET LOCAL lock_timeout = '20s'"))
+        Base.metadata.drop_all(connection)
+    engine.dispose()
+    return url
+
+
 @pytest.fixture
 def settings(tmp_path):
     """Settings for tests: ignores the real .env and uses temporary files."""
     return Settings(
         _env_file=None,
-        database_url=f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
+        database_url=_empty_database(tmp_path),
         log_dir=tmp_path / "logs",
         qb_mode="simulated",
         email_mode="outbox",

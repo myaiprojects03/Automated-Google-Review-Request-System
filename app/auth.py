@@ -23,8 +23,11 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 from fastapi import Request
+from sqlalchemy import delete, select, true
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
+from app.models import LoginFailure
 
 SESSION_COOKIE = "admin_session"
 FLASH_COOKIE = "flash"
@@ -215,3 +218,39 @@ class LoginThrottle:
     def record_success(self, client: str) -> None:
         with self._lock:
             self._failures.pop(f"c:{client}", None)
+
+
+class DatabaseLoginThrottle:
+    """The same limits, counted in the database, for when copies share no memory."""
+
+    def __init__(self, session_factory: sessionmaker[Session], clock=time.time):
+        self._session_factory = session_factory
+        self._clock = clock  # wall-clock time: every copy must agree on it
+
+    def seconds_locked(self, client: str) -> int:
+        now = self._clock()
+        since = now - THROTTLE_WINDOW_SECONDS
+        with self._session_factory() as session:
+            session.execute(delete(LoginFailure).where(LoginFailure.failed_at <= since))
+            session.commit()
+            waits = []
+            for condition, limit in (
+                (LoginFailure.client == client, MAX_FAILURES_PER_CLIENT),
+                (true(), MAX_FAILURES_OVERALL),
+            ):
+                recent = session.scalars(
+                    select(LoginFailure.failed_at).where(condition).order_by(LoginFailure.failed_at).limit(limit)
+                ).all()
+                if len(recent) >= limit:
+                    waits.append(int(THROTTLE_WINDOW_SECONDS - (now - recent[0])) + 1)
+            return max(waits, default=0)
+
+    def record_failure(self, client: str) -> None:
+        with self._session_factory() as session:
+            session.add(LoginFailure(client=client, failed_at=self._clock()))
+            session.commit()
+
+    def record_success(self, client: str) -> None:
+        with self._session_factory() as session:
+            session.execute(delete(LoginFailure).where(LoginFailure.client == client))
+            session.commit()

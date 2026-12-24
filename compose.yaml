@@ -1,0 +1,17 @@
+# One-command run on a server with Docker:   docker compose up -d --build
+# Settings come from a .env file next to this one (copy .env.example).
+services:
+  app:
+    build: .
+    env_file: .env
+    ports:
+      # Only reachable from the server itself; put an HTTPS reverse proxy in front.
+      - "127.0.0.1:8000:8000"
+    environment:
+      PORT: "8000"
+    volumes:
+      - appdata:/data
+    restart: unless-stopped
+
+volumes:
+  appdata:

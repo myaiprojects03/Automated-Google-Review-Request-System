@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from app import clock
 from app.config import Settings
 from app.db import init_db, make_engine
+from app.joblock import job_lock
 from app.email_templates import TemplateError, load_templates, render
 from app.emails import run_emails
 from app.mailer import (
@@ -523,13 +524,9 @@ def test_an_unexpected_error_is_reported_not_raised(settings, factory):
 
 
 def test_the_second_run_while_one_is_active_is_turned_away(settings, factory):
-    import app.emails as module
-
-    assert module._email_lock.acquire(blocking=False)
-    try:
+    with job_lock(factory) as held:  # another run, perhaps on another copy of the app
+        assert held
         assert run(settings, factory, FakeMailer()).status == "busy"
-    finally:
-        module._email_lock.release()
 
 
 # --- problems with the setup ------------------------------------------------------

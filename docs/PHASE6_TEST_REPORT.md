@@ -75,7 +75,11 @@ The one miss was a second line of defence that only matters in a rare case (an o
 
 ## Findings: behaviours to know about
 
-No defects were found in the rules, but these are real behaviours worth stating (also relevant for the handover document in Phase 7):
+**Correction (found in Phase 7):** the tests missed one defect. A customer who had ever left a review
+never got a reminder again, even on a new request more than six months later. It is fixed, and a
+7.7 test now covers it.
+
+Apart from that, these are real behaviours worth stating (also relevant for the handover document in Phase 7):
 
 1. **A customer's email address is refreshed only when a new paid invoice arrives.** If a customer's address changes in QuickBooks between the first email and the reminder, the reminder goes to the address saved at payment time. (The sync only re-reads invoices that changed, and editing a customer may not count as a change to their old invoices, so this is worth confirming against the real QuickBooks sandbox before relying on it.)
 2. **A skipped request is final.** Fixing a missing or invalid address afterwards helps the customer's next invoice, not the one already skipped. This matches "skip and log the reason".

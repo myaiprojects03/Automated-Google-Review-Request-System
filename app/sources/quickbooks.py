@@ -22,6 +22,7 @@ from urllib.parse import urlencode
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import secretbox
 from app.config import Settings
 from app.models import QBConnection
 from app.sources.base import InvoiceRecord, SourceError, SourceNotReady
@@ -150,9 +151,9 @@ class QuickBooksAuth:
                     session.commit()
                     raise SourceNotReady("The QuickBooks connection expired. Open /qb/connect to sign in again.")
                 if not force_refresh and connection.access_expires_at - REFRESH_MARGIN > now:
-                    return connection.access_token, connection.realm_id
+                    return self._open(connection.access_token), connection.realm_id
 
-                realm_id, old_refresh = connection.realm_id, connection.refresh_token
+                realm_id, old_refresh = connection.realm_id, self._open(connection.refresh_token)
 
             try:
                 payload = self._token_request(
@@ -170,7 +171,39 @@ class QuickBooksAuth:
             self._save_tokens(realm_id, payload, old_refresh_token=old_refresh)
             with self._session_factory() as session:
                 connection = session.get(QBConnection, 1)
-                return connection.access_token, connection.realm_id
+                return self._open(connection.access_token), connection.realm_id
+
+    # --- tokens at rest ------------------------------------------------------
+
+    def _seal(self, token: str) -> str:
+        return secretbox.seal(self._settings.secret_key.get_secret_value(), token)
+
+    def _open(self, stored: str) -> str:
+        try:
+            return secretbox.unseal(self._settings.secret_key.get_secret_value(), stored)
+        except secretbox.Unreadable as exc:
+            raise SourceNotReady(
+                f"The saved QuickBooks sign-in cannot be read ({exc}). Open /qb/connect to sign in again."
+            ) from exc
+
+    def protect_stored_tokens(self) -> bool:
+        """Encrypt tokens saved by an earlier version as plain text. True if any were."""
+        if not self._settings.secret_key.get_secret_value():
+            return False
+        with self._lock, self._session_factory() as session:
+            connection = session.get(QBConnection, 1)
+            if connection is None:
+                return False
+            changed = False
+            for field in ("access_token", "refresh_token"):
+                stored = getattr(connection, field)
+                if not secretbox.is_sealed(stored):
+                    setattr(connection, field, self._seal(stored))
+                    changed = True
+            session.commit()
+        if changed:
+            logger.info("Encrypted the saved QuickBooks tokens")
+        return changed
 
     def status(self) -> dict:
         with self._session_factory() as session:
@@ -196,6 +229,9 @@ class QuickBooksAuth:
     def _token_request(self, data: dict) -> dict:
         if not self.configured:
             raise SourceNotReady("QB_CLIENT_ID and QB_CLIENT_SECRET are not set in .env")
+        # Checked before calling Intuit: a new refresh token that cannot be saved is lost.
+        if not self._settings.secret_key.get_secret_value():
+            raise SourceNotReady("SECRET_KEY is empty, so the sign-in could not be saved")
         try:
             response = self._http.post(
                 TOKEN_URL,
@@ -223,10 +259,10 @@ class QuickBooksAuth:
                 connection = QBConnection(id=1, connected_at=now)
                 session.add(connection)
             connection.realm_id = realm_id
-            connection.access_token = payload["access_token"]
+            connection.access_token = self._seal(payload["access_token"])
             # Always keep the newest refresh token; fall back to the old one if
             # Intuit did not send a new one.
-            connection.refresh_token = payload.get("refresh_token") or old_refresh_token
+            connection.refresh_token = self._seal(payload.get("refresh_token") or old_refresh_token)
             connection.access_expires_at = now + timedelta(seconds=int(payload.get("expires_in", 3600)))
             connection.refresh_expires_at = now + timedelta(
                 seconds=int(payload.get("x_refresh_token_expires_in", 8726400))

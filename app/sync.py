@@ -9,7 +9,6 @@ where it was so the next run covers the same ground again.
 """
 
 import logging
-import threading
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 
@@ -21,6 +20,7 @@ from app import clock, state
 from app.config import Settings
 from app.eligibility import process_pending
 from app.events import log_event, note_status
+from app.joblock import job_lock
 from app.models import Customer, EmailStatus, ReviewRequest
 from app.sources.base import InvoiceRecord, InvoiceSource, SourceError, SourceNotReady
 
@@ -29,9 +29,6 @@ logger = logging.getLogger(__name__)
 # Re-read a little before the saved progress marker, so a change that landed
 # in the same moment as the last run is not missed. Harmless: repeats are ignored.
 OVERLAP = timedelta(minutes=2)
-
-_sync_lock = threading.Lock()
-
 
 @dataclass
 class SyncResult:
@@ -53,12 +50,14 @@ def run_sync(
     settings: Settings, session_factory: sessionmaker[Session], source: InvoiceSource
 ) -> SyncResult:
     """Run one sync. Never raises; problems are logged and returned."""
-    if not _sync_lock.acquire(blocking=False):
-        return SyncResult(status="busy", message="Another sync is already running")
     try:
-        return _run(settings, session_factory, source)
-    finally:
-        _sync_lock.release()
+        with job_lock(session_factory) as lease:
+            if lease is None:
+                return SyncResult(status="busy", message="Another sync or email run is already in progress")
+            return _run(settings, session_factory, source)
+    except Exception as exc:  # the database could not be reached to take the lock
+        logger.exception("Could not start the sync")
+        return SyncResult(status="error", message=f"Could not start: {exc.__class__.__name__}")
 
 
 def _run(settings: Settings, session_factory: sessionmaker[Session], source: InvoiceSource) -> SyncResult:
@@ -160,17 +159,21 @@ def _process(session: Session, record: InvoiceRecord, go_live: date, result: Syn
 
 
 def _upsert_customer(session: Session, record: InvoiceRecord) -> Customer:
+    # Cut to the column sizes: Postgres refuses longer values. An address this
+    # long is not a real one and is skipped as invalid either way.
+    name = record.customer_name[:200]
+    email = record.customer_email[:320] if record.customer_email else record.customer_email
     customer = session.scalar(select(Customer).where(Customer.qb_customer_id == record.customer_id))
     if customer is None:
         customer = Customer(
             qb_customer_id=record.customer_id,
-            name=record.customer_name,
-            email=record.customer_email,
+            name=name,
+            email=email,
         )
         session.add(customer)
     else:  # keep name and email current with QuickBooks
-        customer.name = record.customer_name
-        customer.email = record.customer_email
+        customer.name = name
+        customer.email = email
     session.flush()
     return customer
 

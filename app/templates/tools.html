@@ -3,7 +3,7 @@
 {% block title %}Tools{% endblock %}
 {% block content %}
 <h1>Tools</h1>
-<p class="sub">Run things now instead of waiting for the {{ settings.poll_interval_seconds // 60 }}-minute timer.</p>
+<p class="sub">Run things now instead of waiting for {% if settings.serverless %}the next timer call{% else %}the {{ settings.poll_interval_seconds // 60 }}-minute timer{% endif %}.</p>
 
 <div class="card">
   <h2>Run now</h2>

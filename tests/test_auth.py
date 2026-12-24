@@ -114,7 +114,10 @@ def test_an_empty_or_missing_password_is_refused(anon):
 
 
 def test_the_cookie_is_marked_secure_on_an_https_site(settings):
-    https = settings.model_copy(update={"base_url": "https://reviews.example.com"})
+    # a public address needs a long key, or the app refuses to start
+    https = settings.model_copy(
+        update={"base_url": "https://reviews.example.com", "secret_key": SecretStr("k" * 48)}
+    )
     with TestClient(create_app(https, start_background_jobs=False), follow_redirects=False) as client:
         client.cookies.clear()
         response = client.post("/login", data={"password": ADMIN_PASSWORD})

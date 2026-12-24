@@ -20,7 +20,6 @@ ends.
 address, because one person can exist twice in QuickBooks.
 """
 
-import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -34,7 +33,6 @@ from app.events import log_event
 from app.models import Customer, EmailStatus, ReminderStatus, ReviewRequest, ReviewStatus
 from app.timeutil import add_months
 
-_process_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -134,11 +132,10 @@ def evaluate(session: Session, request: ReviewRequest, settings: Settings, now: 
 def process_pending(session: Session, settings: Settings, now: datetime | None = None) -> ProcessResult:
     """Check every pending request. Skipped ones are saved; the caller commits.
 
-    Only one check runs at a time (the sync and the email run both call this),
-    so two callers can never decide on the same request at once.
+    The sync and the email run both call this, each while holding the job lock
+    (app/joblock.py), so two callers never decide on the same request at once.
     """
-    with _process_lock:
-        return _process_pending(session, settings, now)
+    return _process_pending(session, settings, now)
 
 
 def _process_pending(session: Session, settings: Settings, now: datetime | None) -> ProcessResult:

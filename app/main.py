@@ -10,17 +10,25 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.orm import Session, sessionmaker
 
-from app import state
-from app.auth import CsrfFailed, LoginThrottle, NotAuthenticated, login_enabled, require_admin
+from app import startup_checks, state
+from app.auth import (
+    CsrfFailed,
+    DatabaseLoginThrottle,
+    LoginThrottle,
+    NotAuthenticated,
+    login_enabled,
+    require_admin,
+)
 from app.config import Settings, get_settings
 from app.db import get_session, init_db, make_engine
 from app.logging_setup import setup_logging
-from app.routes import auth_routes, dashboard, email_routes, qb, requests, sim, sync_routes
+from app.routes import auth_routes, cron, dashboard, email_routes, qb, requests, sim, sync_routes
 from app.scheduler import start_scheduler
 from app.sources import build_source
 
@@ -39,23 +47,33 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         setup_logging(settings)
+        unsafe = startup_checks.problems(settings)
+        if unsafe:
+            message = "Refusing to start. Fix these settings: " + "; ".join(unsafe)
+            logger.error(message)
+            raise RuntimeError(message)
         engine = make_engine(settings.database_url)
         init_db(engine)
         session_factory = sessionmaker(engine, expire_on_commit=False)
         app.state.settings = settings
         app.state.engine = engine
         app.state.session_factory = session_factory
-        app.state.login_throttle = LoginThrottle()
+        app.state.login_throttle = (
+            DatabaseLoginThrottle(session_factory) if settings.serverless else LoginThrottle()
+        )
         if not login_enabled(settings):
             logger.warning("ADMIN_PASSWORD or SECRET_KEY is empty, so nobody can log in to the dashboard")
         with session_factory() as session:
             state.load_clock_offset(session)
         app.state.source, app.state.qb_auth = build_source(settings, session_factory, http_client)
+        if app.state.qb_auth:
+            app.state.qb_auth.protect_stored_tokens()
 
-        scheduler = start_scheduler(app) if start_background_jobs else None
+        # Where no process stays running, an outside timer calls /cron/run instead.
+        scheduler = start_scheduler(app) if start_background_jobs and not settings.serverless else None
         logger.info("%s started (QuickBooks mode: %s)", settings.app_name, settings.qb_mode)
-        if not settings.email_ready:
-            logger.warning("EMAIL_MODE is smtp but the SMTP settings are incomplete")
+        for warning in startup_checks.warnings(settings):
+            logger.warning(warning)
         yield
         if scheduler:
             scheduler.shutdown(wait=False)
@@ -80,6 +98,20 @@ def create_app(
             status_code=403,
         )
 
+    def _reload_clock() -> None:
+        with app.state.session_factory() as session:
+            state.load_clock_offset(session)
+
+    # The demo clock is held in memory. When several copies run, each request
+    # reads it again, so moving it in one copy is seen by the others.
+    if settings.serverless and settings.qb_mode == "simulated":
+
+        @app.middleware("http")
+        async def _current_demo_clock(request: Request, call_next):
+            if not request.url.path.startswith("/static/"):
+                await run_in_threadpool(_reload_clock)
+            return await call_next(request)
+
     @app.middleware("http")
     async def _security_headers(request: Request, call_next):
         response = await call_next(request)
@@ -90,6 +122,8 @@ def create_app(
             "Content-Security-Policy",
             "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
         )
+        if settings.base_url.lower().startswith("https://"):
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"  # reuse only after checking it is unchanged
         elif not request.url.path.startswith("/unsubscribe"):
@@ -101,6 +135,7 @@ def create_app(
     # Everything except the pieces below needs the admin login.
     admin_only = [Depends(require_admin)]
     app.include_router(auth_routes.router)  # login page: public
+    app.include_router(cron.router)  # for an outside timer: has its own secret
     app.include_router(email_routes.public_router)  # unsubscribe page: public, customers use it
     app.include_router(dashboard.router)  # has its own login check
     app.include_router(sync_routes.router, dependencies=admin_only)

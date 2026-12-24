@@ -108,7 +108,8 @@ def test_missing_or_invalid_email_is_skipped_with_a_reason(session, settings, em
 
 
 def test_skip_reason_always_fits_its_column(session, settings):
-    request = add_request(session, add_customer(session, email="x" * 400), "INV-1")
+    # 320 is the most the email column holds; Postgres refuses anything longer.
+    request = add_request(session, add_customer(session, email="x" * 320), "INV-1")
     check(session, settings)
     assert len(request.skip_reason) <= 200
 

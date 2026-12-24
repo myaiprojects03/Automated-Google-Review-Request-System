@@ -1,0 +1,7 @@
+# Keeps local files out of an upload made with the Vercel command line.
+.env
+.venv/
+data/
+logs/
+__pycache__/
+.pytest_cache/

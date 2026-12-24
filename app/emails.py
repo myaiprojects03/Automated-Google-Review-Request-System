@@ -18,7 +18,6 @@ Safety rules:
 """
 
 import logging
-import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 
@@ -28,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app import clock, state
 from app.config import Settings
 from app.eligibility import process_pending, same_customers
+from app.joblock import Lease, job_lock
 from app.email_templates import Template, TemplateError, Templates, load_templates, render
 from app.emailcheck import check_email
 from app.events import log_event, note_status
@@ -44,9 +44,6 @@ from app.timeutil import add_months
 from app.unsubscribe import unsubscribe_url
 
 logger = logging.getLogger(__name__)
-
-_email_lock = threading.Lock()
-
 
 @dataclass
 class EmailRunResult:
@@ -67,15 +64,19 @@ def run_emails(
     settings: Settings, session_factory: sessionmaker[Session], mailer: Mailer | None = None
 ) -> EmailRunResult:
     """Run one round of sending. Never raises; problems are logged and returned."""
-    if not _email_lock.acquire(blocking=False):
-        return EmailRunResult(status="busy", message="Another email run is already in progress")
     try:
-        return _run(settings, session_factory, mailer)
-    finally:
-        _email_lock.release()
+        with job_lock(session_factory) as lease:
+            if lease is None:
+                return EmailRunResult(status="busy", message="Another sync or email run is already in progress")
+            return _run(settings, session_factory, mailer, lease)
+    except Exception as exc:  # the database could not be reached to take the lock
+        logger.exception("Could not start the email run")
+        return EmailRunResult(status="error", message=f"Could not start: {exc.__class__.__name__}")
 
 
-def _run(settings: Settings, session_factory: sessionmaker[Session], mailer: Mailer | None) -> EmailRunResult:
+def _run(
+    settings: Settings, session_factory: sessionmaker[Session], mailer: Mailer | None, lease: Lease
+) -> EmailRunResult:
     result = EmailRunResult()
     try:
         if not settings.secret_key.get_secret_value():
@@ -92,12 +93,16 @@ def _run(settings: Settings, session_factory: sessionmaker[Session], mailer: Mai
 
         keep_going = True
         for request_id in _cleared_requests(session_factory, settings):
-            if not _send_initial(settings, session_factory, templates, mailer, request_id, result):
+            if not lease.renew() or not _send_initial(
+                settings, session_factory, templates, mailer, request_id, result
+            ):
                 keep_going = False
                 break
         if keep_going:
             for request_id in _due_reminders(session_factory):
-                if not _send_reminder(settings, session_factory, templates, mailer, request_id, result):
+                if not lease.renew() or not _send_reminder(
+                    settings, session_factory, templates, mailer, request_id, result
+                ):
                     break
 
         result.message = (
@@ -179,7 +184,7 @@ def _record_email(
             kind=kind,
             mode=mailer.mode,
             recipient=email.to,
-            subject=email.subject,
+            subject=email.subject[:300],
             body_text=email.text,
             body_html=email.html,
             status=status,
@@ -277,9 +282,15 @@ def _reminder_block_reason(
     same = same_customers(session, customer)
     ids = [c.id for c in same]
 
+    # Only a review left since this request's email counts. An older one answered
+    # an earlier request, and this one still deserves its reminder. Compared by
+    # day, because the admin records a past review by date alone.
+    sent_day = request.initial_email_sent_at.replace(hour=0, minute=0, second=0, microsecond=0)
     if session.scalar(
         select(ReviewRequest.id).where(
-            ReviewRequest.customer_id.in_(ids), ReviewRequest.review_status == ReviewStatus.RECEIVED
+            ReviewRequest.customer_id.in_(ids),
+            ReviewRequest.review_status == ReviewStatus.RECEIVED,
+            ReviewRequest.review_received_at >= sent_day,
         )
     ):
         return "Review already received"

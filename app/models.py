@@ -9,7 +9,7 @@ activity_log     history of events and errors, shown on the dashboard
 import enum
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text, text
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 
@@ -194,8 +194,8 @@ class QBConnection(Base):
     """The connected QuickBooks company. Always a single row with id=1.
 
     Tokens live here, not in .env, because Intuit replaces the refresh token
-    each time it is used. Stored as plain text: fine for a local demo, but a
-    real deployment should encrypt them.
+    each time it is used. The token columns hold encrypted text (see
+    app/secretbox.py), never the tokens themselves.
     """
 
     __tablename__ = "qb_connection"
@@ -208,6 +208,26 @@ class QBConnection(Base):
     refresh_expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
     connected_at: Mapped[datetime] = mapped_column(UTCDateTime)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class JobLock(Base):
+    """Stops two copies of the app running the same job (see app/joblock.py)."""
+
+    __tablename__ = "job_locks"
+
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner: Mapped[str | None] = mapped_column(String(32))
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+
+
+class LoginFailure(Base):
+    """Wrong passwords, counted here when the app's memory is not shared."""
+
+    __tablename__ = "login_failures"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    client: Mapped[str] = mapped_column(String(64), index=True)
+    failed_at: Mapped[float] = mapped_column(Float, index=True)  # seconds, real time
 
 
 # --- Simulated QuickBooks (used when QB_MODE=simulated) ----------------------

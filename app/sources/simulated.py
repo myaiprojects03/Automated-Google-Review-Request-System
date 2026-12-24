@@ -53,7 +53,7 @@ class Simulator:
         name = name.strip()
         if not name:
             raise ValueError("Customer name is required")
-        customer = SimCustomer(name=name, email=(email or "").strip() or None)
+        customer = SimCustomer(name=name[:200], email=(email or "").strip()[:320] or None)
         self.session.add(customer)
         self.session.flush()
         return customer
@@ -62,7 +62,7 @@ class Simulator:
         customer = self.session.get(SimCustomer, parse_customer_ref(ref))
         if customer is None:
             raise ValueError(f"Unknown customer '{ref}'")
-        customer.email = (email or "").strip() or None
+        customer.email = (email or "").strip()[:320] or None
         # Customers do not carry their own change time, so touch their invoices.
         for invoice in self.session.scalars(
             select(SimInvoice).where(SimInvoice.customer_id == customer.id)

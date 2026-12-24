@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -61,12 +61,49 @@ class Settings(BaseSettings):
     app_name: str = "Review Request System"
     log_level: str = "INFO"
     log_dir: Path = PROJECT_ROOT / "logs"
-    database_url: str = "sqlite:///./data/app.db"
+    database_url: str = "sqlite:///./data/app.db"  # or a Postgres address
+
+    # Hosting (see app/startup_checks.py)
+    production: bool = False  # refuse to start with weak settings
+    trusted_proxy_hops: int = Field(default=0, ge=0)  # reverse proxies in front of the app
+    cron_secret: SecretStr = SecretStr("")  # lets an outside timer call /cron/run
+
+    # Set by Vercel itself; not something to put in .env
+    vercel: bool = False
+    vercel_project_production_url: str = ""
 
     @field_validator("go_live_date", mode="before")
     @classmethod
     def _empty_date_means_none(cls, value):
         return None if value in ("", None) else value
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_the_installed_postgres_driver(cls, value: str) -> str:
+        # Hosts hand out "postgres://" or "postgresql://" addresses.
+        scheme, separator, rest = value.partition("://")
+        if scheme in ("postgres", "postgresql"):
+            return f"postgresql+psycopg{separator}{rest}"
+        return value
+
+    @model_validator(mode="after")
+    def _vercel_defaults(self) -> "Settings":
+        """On Vercel, fill in what the platform already knows, unless it was set."""
+        if not self.vercel:
+            return self
+        given = set(self.model_fields_set)
+        if "base_url" not in given and self.vercel_project_production_url:
+            self.base_url = f"https://{self.vercel_project_production_url}"
+        if "qb_redirect_uri" not in given:
+            self.qb_redirect_uri = f"{self.base_url.rstrip('/')}/qb/callback"
+        if "trusted_proxy_hops" not in given:
+            self.trusted_proxy_hops = 1  # Vercel replaces X-Forwarded-For with the visitor's address
+        return self
+
+    @property
+    def serverless(self) -> bool:
+        """No process stays running: no timer of our own, no memory shared, no disk."""
+        return self.vercel
 
     @property
     def smtp_configured(self) -> bool:

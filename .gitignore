@@ -7,6 +7,9 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# Vercel command line
+.vercel/
+
 # Runtime data
 data/
 logs/

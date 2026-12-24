@@ -11,7 +11,8 @@ from app import clock, state
 from app.models import ActivityLog, Customer, EmailStatus, ReviewRequest
 from app.sources.base import InvoiceRecord, SourceError, SourceNotReady
 from app.sources.simulated import SimulatedSource, Simulator, customer_ref, invoice_ref
-from app.sync import _sync_lock, run_sync
+from app.joblock import job_lock
+from app.sync import run_sync
 
 
 @pytest.fixture
@@ -294,11 +295,10 @@ def test_unexpected_crash_is_caught_and_logged(factory, settings):
 
 
 def test_a_second_sync_at_the_same_time_is_turned_away(factory, source, settings):
-    assert _sync_lock.acquire(blocking=False)
-    try:
+    with job_lock(factory) as held:  # another run, perhaps on another copy of the app
+        assert held
         assert run_sync(settings, factory, source).status == "busy"
-    finally:
-        _sync_lock.release()
+    assert run_sync(settings, factory, source).status == "ok"  # released afterwards
 
 
 def test_paid_invoice_is_written_to_the_activity_log(factory, source, settings):

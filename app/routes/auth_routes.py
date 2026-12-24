@@ -26,6 +26,19 @@ router = APIRouter(tags=["Login"])
 
 
 def _client(request: Request) -> str:
+    """The visitor's address, used to slow down password guessing.
+
+    Behind a reverse proxy every connection comes from the proxy, so the address
+    is read from X-Forwarded-For. Each proxy adds one entry at the end; only the
+    entries added by our own proxies (TRUSTED_PROXY_HOPS) can be believed,
+    because a visitor can put anything in front of them.
+    """
+    hops = request.app.state.settings.trusted_proxy_hops
+    if hops:
+        header = ",".join(request.headers.getlist("x-forwarded-for"))
+        forwarded = [part.strip() for part in header.split(",") if part.strip()]
+        if len(forwarded) >= hops:
+            return forwarded[-hops][:64]
     return request.client.host if request.client else "unknown"
 
 

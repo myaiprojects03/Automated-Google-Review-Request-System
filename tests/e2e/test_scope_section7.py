@@ -560,6 +560,26 @@ def test_7_7_a_review_also_stops_an_older_reminder_that_is_still_waiting(make_wo
     assert world.emails(kind="reminder", status="sent") == []
 
 
+def test_7_7_an_old_review_does_not_stop_the_reminder_for_a_later_request(world):
+    """Six months on, the customer is asked again. That new request has no review yet,
+    so it gets its own reminder."""
+    ali = world.customer("Ali Khan", "ali@example.com")
+    first = world.paid_invoice(ali)
+    world.cycle()
+    world.review_received(first)
+
+    world.advance(days=200)  # past the six months
+    second = world.paid_invoice(ali)
+    world.cycle()
+    assert world.req(second).email_status is EmailStatus.SENT
+
+    world.advance(days=7)
+    world.cycle()
+
+    assert world.req(second).reminder_status is ReminderStatus.SENT
+    assert len(world.emails(kind="reminder", status="sent", invoice_ref=second)) == 1
+
+
 def test_7_7_a_request_that_was_never_emailed_cannot_be_marked_received(world):
     invoice = world.paid_invoice(world.customer("No Email", ""))
     world.cycle()

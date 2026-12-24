@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
+from app import secretbox
 from app.main import create_app
 from app.models import ActivityLog, QBConnection, ReviewRequest
 from app.sources import quickbooks
@@ -264,8 +265,8 @@ def test_exchange_code_saves_tokens_and_sends_the_client_credentials(connected, 
     with factory() as session:
         connection = session.get(QBConnection, 1)
     assert connection.realm_id == "9130"
-    assert connection.access_token == "access-1"
-    assert connection.refresh_token == "refresh-1"
+    assert secretbox.unseal("test-secret-key", connection.access_token) == "access-1"
+    assert secretbox.unseal("test-secret-key", connection.refresh_token) == "refresh-1"
     assert connection.refresh_expires_at > datetime.now(timezone.utc) + timedelta(days=100)
 
 
@@ -307,7 +308,8 @@ def test_expired_token_is_refreshed_and_the_new_refresh_token_is_kept(connected,
     assert intuit.token_calls[1]["grant_type"] == "refresh_token"
     assert intuit.token_calls[1]["refresh_token"] == "refresh-1"
     with factory() as session:
-        assert session.get(QBConnection, 1).refresh_token == "refresh-2"  # Intuit replaces it
+        stored = session.get(QBConnection, 1).refresh_token
+    assert secretbox.unseal("test-secret-key", stored) == "refresh-2"  # Intuit replaces it
 
 
 def test_token_about_to_expire_is_refreshed_early(connected, intuit, factory):

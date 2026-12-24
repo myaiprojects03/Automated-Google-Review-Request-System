@@ -1,0 +1,10 @@
+# Allow list: nothing goes into the image unless it is named here, so .env,
+# the database and the logs cannot slip in.
+*
+!requirements.txt
+!email_templates.toml
+!app
+!scripts
+!docker
+**/__pycache__
+**/*.pyc
